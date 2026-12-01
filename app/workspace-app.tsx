@@ -46,6 +46,7 @@ import {
   type Agent,
   type Order,
 } from "../lib/domain";
+import { codRisk } from "../lib/risk";
 import {
   type ConversationSummary,
   type ConversationMessage,
@@ -511,6 +512,26 @@ export default function WorkspaceApp({ userName }: { userName: string }) {
       return null;
     } finally {
       setConversationBusy(false);
+    }
+  }
+  async function sendCodConfirmation(storeId: string, orderId: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/cod-confirmation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeId, orderId }),
+      });
+      const data: any = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo enviar la confirmación.");
+      setNotice("Confirmación enviada por WhatsApp");
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   }
   async function toggleWebChat(storeId: string, enabled: boolean) {
@@ -2623,6 +2644,27 @@ export default function WorkspaceApp({ userName }: { userName: string }) {
               <strong>{money(o.total)}</strong>
             </div>
             <p className="muted">{o.notes || "Sin notas adicionales."}</p>
+            {o.paymentPlan === "lima-cod" && o.status === "Pendiente" && (() => {
+              const risk = codRisk(o, s!);
+              return (
+                <div className="payment-heading">
+                  <div>
+                    <b>Riesgo de contraentrega</b>
+                    <small>{risk.reasons.join(" · ")}</small>
+                  </div>
+                  <Badge tone={risk.level === "bajo" ? "green" : "orange"}>
+                    {"Riesgo " + risk.level}
+                  </Badge>
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => sendCodConfirmation(s!.id, o.id)}
+                  >
+                    Pedir confirmación por WhatsApp
+                  </button>
+                </div>
+              );
+            })()}
             <div className="payment-heading">
               <div>
                 <b>Pagos del pedido</b>
